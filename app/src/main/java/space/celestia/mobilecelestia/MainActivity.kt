@@ -1756,6 +1756,10 @@ class MainActivity : AppCompatActivity(),
                 appCore.showPlanetLabels = true
                 appCore.showOrbits = true
                 appCore.showPlanetOrbits = true
+                appCore.showMoonOrbits = false
+                appCore.showStellarOrbits = false
+                appCore.showSmoothLines = true
+                appCore.showFadingOrbits = true
                 appCore.simulation.selection = sun
                 appCore.simulation.goToLocation(GoToLocation(sun, 0f, 80f, distanceAU, GoToLocation.DistanceUnit.au))
                 true
@@ -1894,7 +1898,7 @@ class MainActivity : AppCompatActivity(),
     }
 
     private fun showCosmosExplore() {
-        val titles = arrayOf(cosmosText("خريطة المجموعة الشمسية","Solar system map"), cosmosText("مستويات الزوم الكوني","Cosmic scale"), cosmosText("الكواكب والأقمار","Planets and moons"), cosmosText("النجوم","Stars"), cosmosText("المجرات","Galaxies"), cosmosText("السدم وعجائب الكون","Nebulae and wonders"), cosmosText("الفهرس الكامل","Full catalog"))
+        val titles = arrayOf(cosmosText("خريطة المجموعة الشمسية","Solar system map"), cosmosText("مستويات الزوم الكوني","Cosmic scale"), cosmosText("الكواكب والأقمار","Planets and moons"), cosmosText("النجوم","Stars"), cosmosText("المجرات","Galaxies"), cosmosText("السدم وعجائب الكون","Nebulae and wonders"), cosmosText("الفهرس الكامل","Full catalog"), cosmosText("إظهار / إخفاء المدارات","Show / hide orbits"))
         MaterialAlertDialogBuilder(this)
             .setTitle(cosmosText("استكشف الكون","Explore the universe"))
             .setItems(titles) { _, index ->
@@ -1902,6 +1906,14 @@ class MainActivity : AppCompatActivity(),
                     0 -> showCosmosSolarMap()
                     1 -> showCosmosScale()
                     6 -> showBrowser()
+                    7 -> lifecycleScope.launch {
+                        val enabled = withContext(executor.asCoroutineDispatcher()) {
+                            val next = !appCore.showOrbits
+                            appCore.showOrbits = next
+                            next
+                        }
+                        showToast(if (enabled) cosmosText("المدارات ظاهرة","Orbits visible") else cosmosText("المدارات مخفية","Orbits hidden"), Toast.LENGTH_SHORT)
+                    }
                     else -> showCosmosCategory(index-2)
                 }
             }
