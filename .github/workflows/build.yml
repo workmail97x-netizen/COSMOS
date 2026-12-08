@@ -81,12 +81,19 @@ jobs:
             echo '::warning::Pillars image unavailable; atlas still works.'
           fi
           printf '%s\n' 'Pillars of Creation, NIRCam + MIRI, 2022. NASA, ESA, CSA, STScI; image processing Joseph DePasquale, Alyssa Pagan, Anton Koekemoer.' 'https://science.nasa.gov/asset/webb/pillars-of-creation-nircam-and-miri-composite-image/' > "$DEST/credits.txt"
+      - name: Generate original offline ambient sound
+        run: python3 AndroidCelestia/.github/scripts/cosmos_ambient.py AndroidCelestia/app/src/main/assets/cosmos/ambient.wav
       - name: Build free standalone APK
         working-directory: AndroidCelestia
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleUnofficialRelease -Dorg.gradle.jvmargs=-Xmx3072m --stacktrace
       - name: Sign and inspect test APK
+        env:
+          COSMOS_KEYSTORE_B64: ${{ secrets.COSMOS_KEYSTORE_B64 }}
+          COSMOS_KEYSTORE_PASSWORD: ${{ secrets.COSMOS_KEYSTORE_PASSWORD }}
+          COSMOS_KEY_ALIAS: ${{ secrets.COSMOS_KEY_ALIAS }}
+          COSMOS_KEY_PASSWORD: ${{ secrets.COSMOS_KEY_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
@@ -95,26 +102,37 @@ jobs:
           test -n "$APK"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           ZIPALIGN="$(dirname "$APKSIGNER")/zipalign"
-          keytool -genkeypair -keystore "$RUNNER_TEMP/cosmos-test.jks" -storepass android -keypass android -alias cosmos-test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=COSMOS Test Build"
+          if [[ -n "$COSMOS_KEYSTORE_B64" ]]; then
+            printf '%s' "$COSMOS_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/cosmos-test.jks"
+            : "${COSMOS_KEYSTORE_PASSWORD:?Missing keystore password}"
+            : "${COSMOS_KEY_ALIAS:?Missing key alias}"
+            : "${COSMOS_KEY_PASSWORD:?Missing key password}"
+          else
+            keytool -genkeypair -keystore "$RUNNER_TEMP/cosmos-test.jks" -storepass android -keypass android -alias cosmos-test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=COSMOS Test Build"
+            export COSMOS_KEYSTORE_PASSWORD=android COSMOS_KEY_ALIAS=cosmos-test COSMOS_KEY_PASSWORD=android
+            echo "::warning::Temporary signing key; uninstall previous builds before installation if necessary."
+          fi
           "$ZIPALIGN" -P 16 -f 4 "$APK" "$RUNNER_TEMP/cosmos-aligned.apk"
-          "$APKSIGNER" sign --ks "$RUNNER_TEMP/cosmos-test.jks" --ks-pass pass:android --key-pass pass:android --ks-key-alias cosmos-test --out "$RUNNER_TEMP/cosmos/COSMOS-v0.4.1-test.apk" "$RUNNER_TEMP/cosmos-aligned.apk"
-          "$APKSIGNER" verify --verbose "$RUNNER_TEMP/cosmos/COSMOS-v0.4.1-test.apk"
+          "$APKSIGNER" sign --ks "$RUNNER_TEMP/cosmos-test.jks" --ks-pass env:COSMOS_KEYSTORE_PASSWORD --key-pass env:COSMOS_KEY_PASSWORD --ks-key-alias "$COSMOS_KEY_ALIAS" --out "$RUNNER_TEMP/cosmos/COSMOS-v1.0-rc.apk" "$RUNNER_TEMP/cosmos-aligned.apk"
+          "$APKSIGNER" verify --verbose "$RUNNER_TEMP/cosmos/COSMOS-v1.0-rc.apk"
           python3 - <<'PY'
           import zipfile, os
-          p=os.path.join(os.environ['RUNNER_TEMP'],'cosmos','COSMOS-v0.4.1-test.apk')
+          p=os.path.join(os.environ['RUNNER_TEMP'],'cosmos','COSMOS-v1.0-rc.apk')
           with zipfile.ZipFile(p) as z:
               abis={n.split('/')[1] for n in z.namelist() if n.startswith('lib/') and n.endswith('.so')}
               print('Native architectures:', sorted(abis))
+              assert 'assets/cosmos/ambient.wav' in z.namelist(), 'Missing offline ambient audio'
+              print('Pillars image bundled:', 'assets/cosmos/pillars.jpg' in z.namelist())
               assert {'armeabi-v7a','arm64-v8a'} <= abis, 'Missing ARM architecture'
           PY
           for r in AndroidCelestia Celestia CelestiaContent CelestiaLocalization; do
             printf '%s %s\n' "$r" "$(git -C "$r" rev-parse HEAD)"
           done > "$RUNNER_TEMP/cosmos/source-revisions.txt"
           cd "$RUNNER_TEMP/cosmos"
-          sha256sum COSMOS-v0.4.1-test.apk > SHA256SUMS.txt
+          sha256sum COSMOS-v1.0-rc.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: COSMOS-v0.4.1-test
+          name: COSMOS-v1.0-rc
           path: ${{ runner.temp }}/cosmos/
           if-no-files-found: error
           retention-days: 30
@@ -126,11 +144,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TAG="v0.4.1-test.${GITHUB_RUN_NUMBER}"
+          TAG="v1.0-rc.${GITHUB_RUN_NUMBER}"
           NOTES="$RUNNER_TEMP/cosmos-release-notes.txt"
-          printf 'COSMOS v0.4.1 test build. Experimental signature: uninstall earlier test builds if Android reports a signature conflict.\n\nSource revisions:\n' > "$NOTES"
+          printf 'COSMOS v1.0 release candidate. Experimental signature: uninstall earlier test builds if Android reports a signature conflict.\n\nSource revisions:\n' > "$NOTES"
           cat "$RUNNER_TEMP/cosmos/source-revisions.txt" >> "$NOTES"
           printf '\nUpstream native dependencies and corresponding source: https://github.com/celestiamobile/apple-android-dependencies/tree/%s\n' "$DEPENDENCY_VERSION" >> "$NOTES"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --target "$GITHUB_SHA" --title "COSMOS v0.4.1 Test ${GITHUB_RUN_NUMBER}" --prerelease --notes-file "$NOTES" "$RUNNER_TEMP/cosmos/"*
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "COSMOS v1.0 Release Candidate ${GITHUB_RUN_NUMBER}" --prerelease --notes-file "$NOTES" "$RUNNER_TEMP/cosmos/"*
           fi
