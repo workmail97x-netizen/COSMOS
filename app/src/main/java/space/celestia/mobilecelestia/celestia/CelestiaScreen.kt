@@ -271,8 +271,7 @@ fun CelestiaScreen(controlViewVisible: Boolean, onControlViewVisibilityChanged: 
                     contentAlignment = Alignment.CenterEnd
                 ) {
                     val hasCelestiaPlus = viewModel.purchaseManager.canUseInAppPurchase() && viewModel.purchaseManager.purchaseToken() != null
-                    val actions = (if (hasCelestiaPlus) viewModel.appSettings.toolbarItems ?: ToolbarAction.defaultItems else ToolbarAction.defaultItems).toMutableList()
-                    if (!actions.contains(ToolbarAction.Menu)) actions.add(ToolbarAction.Menu)
+                    val actions = listOf(ToolbarAction.Info, ToolbarAction.Mode, ToolbarAction.ZoomIn, ToolbarAction.ZoomOut, ToolbarAction.Hide, ToolbarAction.Menu)
                     CelestiaControlToolbar(
                         actions = actions,
                         interactionMode = interactionMode,
