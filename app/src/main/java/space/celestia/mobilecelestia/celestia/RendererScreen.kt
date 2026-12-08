@@ -299,7 +299,7 @@ fun AppCore.updateContentScale(rendererSettings: RendererSettings, changes: Rend
     if (changes.scaling) {
         screenDPI = (96 * rendererSettings.density * rendererSettings.scaleFactor).toInt()
         setPickTolerance(rendererSettings.pickSensitivity * rendererSettings.density * rendererSettings.scaleFactor)
-        textScaleFactor = rendererSettings.fontScale
+        textScaleFactor = (rendererSettings.fontScale * 0.72f).coerceIn(0.65f, 1.1f)
     }
 
     if (changes.scaling || changes.safeArea) {
