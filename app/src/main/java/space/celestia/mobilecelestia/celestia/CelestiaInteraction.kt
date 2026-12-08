@@ -75,12 +75,15 @@ class CelestiaInteraction(context: Context, private val appCore: AppCore, privat
 
         val distance: Float
             get() = when (this) {
-                In -> -1.5f
-                Out -> 1.5f
+                In -> -0.45f
+                Out -> 0.45f
             }
     }
 
-    private val scaleGestureDetector = ScaleGestureDetector(context, this)
+    private val scaleGestureDetector = ScaleGestureDetector(context, this).apply {
+        isQuickScaleEnabled = false
+        isStylusScaleEnabled = false
+    }
     private val gestureDetector = GestureDetector(context, this)
     private val contentResolver = context.contentResolver
     private var metaState: Long = 0
@@ -103,7 +106,7 @@ class CelestiaInteraction(context: Context, private val appCore: AppCore, privat
         get() = rendererSettings.scaleFactor * renderer.renderingScaleY
 
     private val isContextMenuEnabled = appSettings[PreferenceManager.PredefinedKey.ContextMenu] != "false"
-    private val isTwoFingerPanAndRotationEnabled = appSettings[PreferenceManager.PredefinedKey.TwoFingerPanAndRotation] != "false"
+    private val isTwoFingerPanAndRotationEnabled = appSettings[PreferenceManager.PredefinedKey.TwoFingerPanAndRotation] == "true"
 
     private var internalInteractionMode = interactionMode
 
@@ -620,7 +623,8 @@ class CelestiaInteraction(context: Context, private val appCore: AppCore, privat
         } catch (_: Throwable) {}
 
         if (isScaling || isTransforming || wasTransforming) {
-            if (event.actionMasked == MotionEvent.ACTION_MOVE && isTransforming)
+            // A pinch exclusively controls distance. Do not pan or rotate in parallel.
+            if (event.actionMasked == MotionEvent.ACTION_MOVE && isTransforming && !isScaling && isTwoFingerPanAndRotationEnabled)
                 updateTransform(event)
             return true
         }
@@ -775,13 +779,18 @@ class CelestiaInteraction(context: Context, private val appCore: AppCore, privat
     }
 
     override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
-        if (startedInSystemGestureInset && !canScaleTransform)
+        if (!canScaleTransform || startedInSystemGestureInset)
             return false
         if (isScrolling)
             stopScrolling()
 
         isScaling = true
-        executor.execute { appCore.interactionUpdate(AppCore.INTERACTION_CANCEL, 0.0) }
+        val focus = PointF(detector.focusX, detector.focusY).scaleByRatio(scaleX, scaleY)
+        executor.execute {
+            appCore.interactionUpdate(AppCore.INTERACTION_CANCEL, 0.0)
+            // Native COSMOS patch resolves the target once at pinch start.
+            appCore.pinchUpdate(focus, 1.0f, false)
+        }
         return true
     }
 
@@ -794,8 +803,10 @@ class CelestiaInteraction(context: Context, private val appCore: AppCore, privat
         val focus = (transformPointers?.focus ?: PointF(detector.focusX, detector.focusY)).scaleByRatio(scaleX, scaleY)
         val rawScale = detector.scaleFactor
         if (!rawScale.isFinite() || rawScale <= 0f) return true
-        val gain = if (rawScale < 1f) 0.8f else TOUCH_ZOOM_GAIN
-        val scale = rawScale.coerceIn(0.7f, 1.4f).pow(gain)
+        // Small changes accumulate in the detector; large spikes are bounded.
+        if (abs(rawScale - 1f) < 0.003f) return false
+        val scale = rawScale.coerceIn(0.92f, 1.08f).pow(TOUCH_ZOOM_GAIN)
+        if (scale == 1.0f) return true
         executor.execute {
             appCore.pinchUpdate(focus, scale, false)
         }
@@ -973,7 +984,7 @@ class CelestiaInteraction(context: Context, private val appCore: AppCore, privat
         // COSMOS: precision touch defaults; absolute pick coordinates stay unchanged.
         private const val TOUCH_PAN_GAIN = 0.25f
         private const val TOUCH_ROTATION_GAIN = 0.4f
-        private const val TOUCH_ZOOM_GAIN = 0.45f
+        private const val TOUCH_ZOOM_GAIN = 0.42f
         private const val TAG = "Interaction"
     }
 }
