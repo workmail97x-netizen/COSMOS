@@ -397,6 +397,8 @@ class MainActivity : AppCompatActivity(),
     }
 
     override fun onPause() {
+        stopCosmosTour()
+        stopCosmosAudio()
         mediaRouterCallback?.let {
             mediaRouter?.removeCallback(it)
         }
@@ -993,7 +995,18 @@ class MainActivity : AppCompatActivity(),
         for ((key, value) in doubles) {
             appCore.setDoubleValueForField(key, value)
         }
-        // Keep the detailed HUD hidden but respect the saved catalog labels.
+        val quality = CosmosPreferences.quality(this)
+        CosmosPreferences.apply(appCore, quality)
+        CosmosPreferences.prefs(this).let { prefs ->
+            if (prefs.contains("labels")) {
+                val show = prefs.getBoolean("labels", true)
+                appCore.showPlanetLabels = show
+                appCore.showMoonLabels = show
+                appCore.showStarLabels = show
+                appCore.showGalaxyLabels = show
+                appCore.showNebulaLabels = show
+            }
+        }
         appCore.hudDetail = 0
         appCore.enableInteractionInertia = false
     }
@@ -1738,6 +1751,167 @@ class MainActivity : AppCompatActivity(),
         showBottomSheetTool(ToolPage.Browser)
     }
 
+    private var cosmosTourJob: kotlinx.coroutines.Job? = null
+    private var cosmosTourStatus by mutableStateOf<String?>(null)
+    private var cosmosAudio: android.media.MediaPlayer? = null
+
+    private fun stopCosmosTour() {
+        cosmosTourJob?.cancel()
+        cosmosTourJob = null
+        cosmosTourStatus = null
+    }
+
+    private fun stopCosmosAudio() {
+        cosmosAudio?.release()
+        cosmosAudio = null
+    }
+
+    private fun toggleCosmosAudio() {
+        if (cosmosAudio != null) {
+            stopCosmosAudio()
+            return
+        }
+        try {
+            val player = android.media.MediaPlayer()
+            cosmosAudio = player
+            assets.openFd("cosmos/ambient.wav").use {
+                player.setDataSource(it.fileDescriptor, it.startOffset, it.length)
+            }
+            player.isLooping = true
+            player.setVolume(0.35f, 0.35f)
+            player.prepare()
+            player.start()
+        } catch (_: Exception) {
+            stopCosmosAudio()
+            showToast(cosmosText("الصوت غير متوفر", "Audio unavailable"), Toast.LENGTH_SHORT)
+        }
+    }
+
+    private fun showCosmosPreferences() {
+        val prefs = CosmosPreferences.prefs(this)
+        val choices = arrayOf(
+            cosmosText("جودة الرسومات", "Graphics quality"),
+            cosmosText("حساسية اللمس", "Touch sensitivity"),
+            cosmosText("إظهار / إخفاء أسماء الأجرام", "Toggle object labels"),
+            cosmosText("الصوت الفضائي الهادئ", "Toggle ambient sound"),
+            cosmosText("وضع سينمائي — إخفاء الأدوات", "Cinema mode — hide controls"),
+            cosmosText("الزمن", "Time controls"),
+            cosmosText("إعدادات المحرك المتقدمة", "Advanced engine settings")
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("COSMOS 1.0")
+            .setItems(choices) { _, index ->
+                when (index) {
+                    0 -> MaterialAlertDialogBuilder(this)
+                        .setTitle(choices[0])
+                        .setSingleChoiceItems(arrayOf("Lite · 30 FPS", "Balanced · 60 FPS", "Ultra · 60 FPS"), CosmosPreferences.quality(this)) { d, selected ->
+                            prefs.edit().putInt("quality", selected).apply()
+                            appSettings[PreferenceManager.PredefinedKey.FrameRateOption] = CosmosPreferences.frameRate(selected).toString()
+                            appSettings[PreferenceManager.PredefinedKey.FullDPI] = (selected > 0).toString()
+                            lifecycleScope.launch {
+                                withContext(executor.asCoroutineDispatcher()) { CosmosPreferences.apply(appCore, selected) }
+                                frameRateOptionEvents.tryEmit(CosmosPreferences.frameRate(selected))
+                                showToast(cosmosText("تم تطبيق الجودة؛ دقة الشاشة تتحدث عند إعادة تشغيل التطبيق", "Quality applied; screen resolution changes after restarting"), Toast.LENGTH_LONG)
+                            }
+                            d.dismiss()
+                        }.setNegativeButton(android.R.string.cancel, null).show()
+                    1 -> MaterialAlertDialogBuilder(this)
+                        .setTitle(choices[1])
+                        .setSingleChoiceItems(arrayOf(cosmosText("دقيق", "Precision"), cosmosText("متوازن", "Balanced"), cosmosText("سريع", "Fast")), prefs.getInt("sensitivity", 1)) { d, selected ->
+                            prefs.edit().putInt("sensitivity", selected).apply()
+                            d.dismiss()
+                        }.setNegativeButton(android.R.string.cancel, null).show()
+                    2 -> lifecycleScope.launch(executor.asCoroutineDispatcher()) {
+                        val show = !appCore.showPlanetLabels
+                        appCore.showPlanetLabels = show
+                        appCore.showMoonLabels = show
+                        appCore.showStarLabels = show
+                        appCore.showGalaxyLabels = show
+                        appCore.showNebulaLabels = show
+                        prefs.edit().putBoolean("labels", show).apply()
+                    }
+                    3 -> toggleCosmosAudio()
+                    4 -> {
+                        hideToolbar()
+                        hideBottomSheet()
+                        viewModel.controlViewVisible.value = false
+                        showToast(cosmosText("للعودة اضغط رجوع", "Press Back to restore controls"), Toast.LENGTH_SHORT)
+                    }
+                    5 -> showTimeControl()
+                    6 -> showSettings()
+                }
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun showCosmosTours() {
+        val titles = arrayOf(cosmosText("رحلة بين الكواكب", "Grand tour of the planets"), cosmosText("عمالقة الغاز والأقمار", "Gas giants and moons"), cosmosText("رحلة خارج المجموعة الشمسية", "Beyond the solar system"))
+        MaterialAlertDialogBuilder(this).setTitle(cosmosText("الرحلات الفضائية", "Space journeys"))
+            .setItems(titles) { _, selected ->
+                stopCosmosTour()
+                val stops = when (selected) {
+                    0 -> listOf("Sol/Mercury", "Sol/Venus", "Sol/Earth", "Sol/Mars", "Sol/Jupiter", "Sol/Saturn", "Sol/Uranus", "Sol/Neptune")
+                    1 -> listOf("Sol/Jupiter", "Sol/Jupiter/Europa", "Sol/Saturn", "Sol/Saturn/Titan")
+                    else -> listOf("Sirius", "Betelgeuse", "M42", "M31")
+                }
+                cosmosTourJob = lifecycleScope.launch {
+                    try {
+                        stops.forEachIndexed { i, target ->
+                            cosmosTourStatus = (i+1).toString()+"/"+stops.size+" · "+target.substringAfterLast('/')
+                            cosmosTravel(target, target.substringAfterLast('/')).join()
+                            kotlinx.coroutines.delay(10000L)
+                        }
+                    } finally {
+                        cosmosTourStatus = null
+                    }
+                }
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun showCosmosBookmarks() {
+        val prefs = CosmosPreferences.prefs(this)
+        val bookmarks = runCatching { org.json.JSONArray(prefs.getString("bookmarks", "[]") ?: "[]") }.getOrElse { org.json.JSONArray() }
+        val names = (0 until bookmarks.length()).map { bookmarks.getJSONObject(it).optString("name") }
+        val options = listOf(cosmosText("حفظ المشهد الحالي", "Save current view"), cosmosText("المفضلة الأصلية", "Engine favorites")) + names
+        MaterialAlertDialogBuilder(this).setTitle(cosmosText("المفضلة", "Favorites"))
+            .setItems(options.toTypedArray()) { _, index ->
+                when (index) {
+                    0 -> lifecycleScope.launch {
+                        val (name, url) = withContext(executor.asCoroutineDispatcher()) {
+                            Pair(appCore.simulation.universe.getNameForSelection(appCore.simulation.selection), appCore.currentURL)
+                        }
+                        if (url.startsWith("cel:")) {
+                            val entry = JSONObject().put("name", name.ifBlank { cosmosText("مشهد محفوظ", "Saved view") }).put("url", url)
+                            bookmarks.put(entry)
+                            prefs.edit().putString("bookmarks", bookmarks.toString()).apply()
+                            showToast(cosmosText("تم حفظ المشهد", "View saved"), Toast.LENGTH_SHORT)
+                        }
+                    }
+                    1 -> showFavorite()
+                    else -> {
+                        val pos = index - 2
+                        val entry = bookmarks.getJSONObject(pos)
+                        MaterialAlertDialogBuilder(this).setTitle(entry.optString("name"))
+                            .setPositiveButton(cosmosText("فتح", "Open")) { _, _ ->
+                                val url = entry.optString("url")
+                                if (url.startsWith("cel:")) lifecycleScope.launch(executor.asCoroutineDispatcher()) { appCore.goToURL(url) }
+                            }.setNeutralButton(cosmosText("حذف", "Delete")) { _, _ ->
+                                bookmarks.remove(pos)
+                                prefs.edit().putString("bookmarks", bookmarks.toString()).apply()
+                                showCosmosBookmarks()
+                            }.setNegativeButton(android.R.string.cancel, null).show()
+                    }
+                }
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun showCosmosAbout() {
+        MaterialAlertDialogBuilder(this).setTitle("COSMOS 1.0")
+            .setMessage(cosmosText("استكشف الكون بدون حساب أو اشتراك. المحرك والفهرس الأساسي متاحان دون اتصال. بعض الإضافات تحتاج إنترنت.\n\nالمحرك Celestia — GPL-2.0-or-later.\nالخريطة التعليمية ليست على مقياس حقيقي.", "Explore without an account or subscription. The engine and base catalog work offline. Optional add-ons require internet.\n\nPowered by Celestia — GPL-2.0-or-later.\nThe educational map is not to scale."))
+            .setPositiveButton(cosmosText("المصدر والإصدارات", "Source and releases")) { _, _ ->
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/workmail97x-netizen/COSMOS/releases"))) }
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
     private val cosmosArabic: Boolean
         get() = resources.configuration.locales[0].language == "ar"
 
@@ -1898,7 +2072,7 @@ class MainActivity : AppCompatActivity(),
     }
 
     private fun showCosmosExplore() {
-        val titles = arrayOf(cosmosText("خريطة المجموعة الشمسية","Solar system map"), cosmosText("مستويات الزوم الكوني","Cosmic scale"), cosmosText("الكواكب والأقمار","Planets and moons"), cosmosText("النجوم","Stars"), cosmosText("المجرات","Galaxies"), cosmosText("السدم وعجائب الكون","Nebulae and wonders"), cosmosText("الفهرس الكامل","Full catalog"), cosmosText("إظهار / إخفاء المدارات","Show / hide orbits"))
+        val titles = arrayOf(cosmosText("خريطة المجموعة الشمسية","Solar system map"), cosmosText("مستويات الزوم الكوني","Cosmic scale"), cosmosText("الكواكب والأقمار","Planets and moons"), cosmosText("النجوم","Stars"), cosmosText("المجرات","Galaxies"), cosmosText("السدم وعجائب الكون","Nebulae and wonders"), cosmosText("الفهرس الكامل","Full catalog"), cosmosText("إظهار / إخفاء المدارات","Show / hide orbits"), cosmosText("رحلات فضائية","Space journeys"), cosmosText("المفضلة","Favorites"), cosmosText("إضافات مجانية","Add-ons"), cosmosText("الإعدادات","Settings"), cosmosText("حول COSMOS","About COSMOS"))
         MaterialAlertDialogBuilder(this)
             .setTitle(cosmosText("استكشف الكون","Explore the universe"))
             .setItems(titles) { _, index ->
@@ -1914,6 +2088,11 @@ class MainActivity : AppCompatActivity(),
                         }
                         showToast(if (enabled) cosmosText("المدارات ظاهرة","Orbits visible") else cosmosText("المدارات مخفية","Orbits hidden"), Toast.LENGTH_SHORT)
                     }
+                    8 -> showCosmosTours()
+                    9 -> showCosmosBookmarks()
+                    10 -> showInstalledAddons()
+                    11 -> showCosmosPreferences()
+                    12 -> showCosmosAbout()
                     else -> showCosmosCategory(index-2)
                 }
             }
@@ -2167,10 +2346,10 @@ class MainActivity : AppCompatActivity(),
                     tonalElevation = 3.dp
                 ) {
                     Row(modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { executeToolbarAction(ToolbarAction.Home) }) { Text(CelestiaString("Home", ""), maxLines = 1) }
-                        TextButton(onClick = { showCosmosExplore() }) { Text(if (resources.configuration.locales[0].language == "ar") "استكشف" else "Explore", maxLines = 1) }
-                        TextButton(onClick = { showSearch() }) { Text(CelestiaString("Search", ""), maxLines = 1) }
-                        TextButton(onClick = { showTimeControl() }) { Text(CelestiaString("Time", ""), maxLines = 1) }
+                        TextButton(onClick = { stopCosmosTour(); showSolarSystemOverview() }) { Text(cosmosText("المجموعة","System"), maxLines = 1) }
+                        TextButton(onClick = { stopCosmosTour(); showCosmosExplore() }) { Text(if (resources.configuration.locales[0].language == "ar") "استكشف" else "Explore", maxLines = 1) }
+                        TextButton(onClick = { stopCosmosTour(); showSearch() }) { Text(CelestiaString("Search", ""), maxLines = 1) }
+                        TextButton(onClick = { stopCosmosTour(); showCosmosPreferences() }) { Text(cosmosText("إعدادات", "Settings"), maxLines = 1) }
                     }
                 }
             }
@@ -2182,6 +2361,14 @@ class MainActivity : AppCompatActivity(),
                 }
             ) { prepareForInput ->
                 ToolScreenContent(prepareForInput)
+            }
+            cosmosTourStatus?.let { status ->
+                Surface(modifier = Modifier.align(Alignment.TopCenter).padding(top = with(density) { safeAreaInsets.top.toDp() } + 8.dp), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp)) {
+                        Text(status, maxLines = 1)
+                        TextButton(onClick = { stopCosmosTour() }) { Text(cosmosText("إيقاف", "Stop")) }
+                    }
+                }
             }
             if (viewModel.loadingVisible.value) {
                 LoadingScreen(safeAreaInsets = safeAreaInsets)
