@@ -105,6 +105,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import space.celestia.celestia.AppCore
+import space.celestia.celestia.GoToLocation
 import space.celestia.celestia.Body
 import space.celestia.celestia.BrowserItem
 import space.celestia.celestia.Renderer
@@ -992,11 +993,8 @@ class MainActivity : AppCompatActivity(),
         for ((key, value) in doubles) {
             appCore.setDoubleValueForField(key, value)
         }
-        // Clean exploration view: detailed data remains available in Info.
+        // Keep the detailed HUD hidden but respect the saved catalog labels.
         appCore.hudDetail = 0
-        appCore.showStarLabels = false
-        appCore.showConstellationLabels = false
-        appCore.showGalaxyLabels = false
         appCore.enableInteractionInertia = false
     }
 
@@ -1740,6 +1738,66 @@ class MainActivity : AppCompatActivity(),
         showBottomSheetTool(ToolPage.Browser)
     }
 
+    private fun showSolarSystemOverview() = lifecycleScope.launch {
+        hideOverlay(true)
+        val found = withContext(executor.asCoroutineDispatcher()) {
+            val sun = appCore.simulation.findObject("Sol").let {
+                if (it.isEmpty) appCore.simulation.findObject("Sun") else it
+            }
+            if (sun.isEmpty) false else {
+                appCore.showStars = true
+                appCore.showPlanets = true
+                appCore.showMoons = true
+                appCore.showPlanetLabels = true
+                appCore.showOrbits = true
+                appCore.showPlanetOrbits = true
+                appCore.simulation.selection = sun
+                // Real astronomical scale, viewed above the planetary plane.
+                appCore.simulation.goToLocation(GoToLocation(sun, 0f, 80f, 180.0, GoToLocation.DistanceUnit.au))
+                true
+            }
+        }
+        if (!found) showToast(CelestiaString("Object not found", ""), Toast.LENGTH_SHORT)
+    }
+
+    private fun showCosmosExplore() {
+        val arabic = resources.configuration.locales[0].language == "ar"
+        val titles = if (arabic) arrayOf("نظرة شاملة للمجموعة الشمسية", "الشمس", "عطارد", "الزهرة", "الأرض", "القمر", "المريخ", "المشتري", "زحل", "أورانوس", "نبتون", "بلوتو", "الشعرى اليمانية", "منكب الجوزاء", "مجرة أندروميدا", "سديم الجبار", "سديم النسر (M16)", "استعراض الفهرس الكامل")
+        else arrayOf("Solar system overview", "Sun", "Mercury", "Venus", "Earth", "Moon", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune", "Pluto", "Sirius", "Betelgeuse", "Andromeda Galaxy", "Orion Nebula", "Eagle Nebula (M16)", "Browse full catalog")
+        val targets = arrayOf("", "Sol", "Sol/Mercury", "Sol/Venus", "Sol/Earth", "Sol/Earth/Moon", "Sol/Mars", "Sol/Jupiter", "Sol/Saturn", "Sol/Uranus", "Sol/Neptune", "Sol/Pluto", "Sirius", "Betelgeuse", "M31", "M42", "M16", "")
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (arabic) "استكشف الكون" else "Explore the universe")
+            .setItems(titles) { _, index ->
+                when (index) {
+                    0 -> showSolarSystemOverview()
+                    titles.lastIndex -> showBrowser()
+                    else -> lifecycleScope.launch {
+                        hideOverlay(true)
+                        val found = withContext(executor.asCoroutineDispatcher()) {
+                            val target = targets[index]
+                            val result = appCore.simulation.findObject(target).let {
+                                if (it.isEmpty) appCore.simulation.findObject(target.substringAfterLast('/')) else it
+                            }
+                            if (result.isEmpty) false else {
+                                appCore.simulation.selection = result
+                                appCore.perform(CelestiaAction.GoTo)
+                                true
+                            }
+                        }
+                        if (!found) showToast(
+                            if (index == 16 || index == 15) {
+                                if (arabic) "قد تحتاج إلى تثبيت إضافة السديم من قائمة الإضافات" else "This nebula may require an add-on from the add-ons menu"
+                            } else CelestiaString("Object not found", ""),
+                            Toast.LENGTH_LONG
+                        )
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+
     private fun showTimeControl() = lifecycleScope.launch {
         val timeSettingItem = CustomAction(type = CustomActionType.ShowTimeSettings, imageID = null, contentDescription = CelestiaString("Settings", ""))
         val actions: List<CelestiaAction> = if (resources.configuration.layoutDirection == LayoutDirection.RTL) {
@@ -1988,7 +2046,7 @@ class MainActivity : AppCompatActivity(),
                 ) {
                     Row(modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { executeToolbarAction(ToolbarAction.Home) }) { Text(CelestiaString("Home", ""), maxLines = 1) }
-                        TextButton(onClick = { showBrowser() }) { Text(CelestiaString("Browse", ""), maxLines = 1) }
+                        TextButton(onClick = { showCosmosExplore() }) { Text(if (resources.configuration.locales[0].language == "ar") "استكشف" else "Explore", maxLines = 1) }
                         TextButton(onClick = { showSearch() }) { Text(CelestiaString("Search", ""), maxLines = 1) }
                         TextButton(onClick = { showTimeControl() }) { Text(CelestiaString("Time", ""), maxLines = 1) }
                     }
