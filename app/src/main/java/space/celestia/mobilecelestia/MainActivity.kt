@@ -1904,6 +1904,27 @@ class MainActivity : AppCompatActivity(),
             }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
+    private fun showCosmosEncyclopedia() {
+        val topics = listOf(
+            Triple("الشمس", "Sun", cosmosText("نجم المجموعة الشمسية، ينتج الطاقة بالاندماج النووي للهيدروجين.", "The star of our solar system, powered by hydrogen fusion.")),
+            Triple("الأرض", "Earth", cosmosText("كوكب صخري يملك محيطات من الماء السائل وقمراً واحداً.", "A rocky planet with liquid-water oceans and one natural satellite.")),
+            Triple("المريخ", "Mars", cosmosText("كوكب صخري أحمر بسبب أكاسيد الحديد على سطحه.", "A rocky planet colored red by iron oxides on its surface.")),
+            Triple("المشتري", "Jupiter", cosmosText("أكبر كواكب المجموعة الشمسية، عملاق غازي ذو عواصف وأقمار عديدة.", "The largest planet in the solar system, a gas giant with storms and many moons.")),
+            Triple("زحل", "Saturn", cosmosText("عملاق غازي تحيط به حلقات تتكون أساساً من جليد وصخور.", "A gas giant with rings made primarily of ice and rocky particles.")),
+            Triple("نبتون", "Neptune", cosmosText("عملاق جليدي بعيد ذو رياح شديدة.", "A distant ice giant with powerful winds.")),
+            Triple("السدم", "Nebulae", cosmosText("سحب من الغاز والغبار؛ بعضها مناطق تتشكل فيها النجوم.", "Clouds of gas and dust; some are star-forming regions.")),
+            Triple("المجرات", "Galaxies", cosmosText("أنظمة كبيرة من النجوم والغاز والغبار والمادة المظلمة مرتبطة بالجاذبية.", "Large gravitationally bound systems of stars, gas, dust and dark matter.")),
+            Triple("الثقوب السوداء", "Black holes", cosmosText("مناطق لا يستطيع الضوء الهروب من داخل أفق الحدث.", "Regions from inside whose event horizon light cannot escape."))
+        )
+        MaterialAlertDialogBuilder(this).setTitle(cosmosText("الموسوعة المصغرة", "Mini encyclopedia"))
+            .setItems(topics.map { if (cosmosArabic) it.first else it.second }.toTypedArray()) { _, index ->
+                val topic = topics[index]
+                MaterialAlertDialogBuilder(this).setTitle(if (cosmosArabic) topic.first else topic.second)
+                    .setMessage(topic.third)
+                    .setPositiveButton(android.R.string.ok, null).show()
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
     private fun showCosmosAbout() {
         MaterialAlertDialogBuilder(this).setTitle("COSMOS 1.0")
             .setMessage(cosmosText("استكشف الكون بدون حساب أو اشتراك. المحرك والفهرس الأساسي متاحان دون اتصال. بعض الإضافات تحتاج إنترنت.\n\nالمحرك Celestia — GPL-2.0-or-later.\nالخريطة التعليمية ليست على مقياس حقيقي.", "Explore without an account or subscription. The engine and base catalog work offline. Optional add-ons require internet.\n\nPowered by Celestia — GPL-2.0-or-later.\nThe educational map is not to scale."))
@@ -2072,7 +2093,7 @@ class MainActivity : AppCompatActivity(),
     }
 
     private fun showCosmosExplore() {
-        val titles = arrayOf(cosmosText("خريطة المجموعة الشمسية","Solar system map"), cosmosText("مستويات الزوم الكوني","Cosmic scale"), cosmosText("الكواكب والأقمار","Planets and moons"), cosmosText("النجوم","Stars"), cosmosText("المجرات","Galaxies"), cosmosText("السدم وعجائب الكون","Nebulae and wonders"), cosmosText("الفهرس الكامل","Full catalog"), cosmosText("إظهار / إخفاء المدارات","Show / hide orbits"), cosmosText("رحلات فضائية","Space journeys"), cosmosText("المفضلة","Favorites"), cosmosText("إضافات مجانية","Add-ons"), cosmosText("الإعدادات","Settings"), cosmosText("حول COSMOS","About COSMOS"))
+        val titles = arrayOf(cosmosText("خريطة المجموعة الشمسية","Solar system map"), cosmosText("مستويات الزوم الكوني","Cosmic scale"), cosmosText("الكواكب والأقمار","Planets and moons"), cosmosText("النجوم","Stars"), cosmosText("المجرات","Galaxies"), cosmosText("السدم وعجائب الكون","Nebulae and wonders"), cosmosText("الفهرس الكامل","Full catalog"), cosmosText("إظهار / إخفاء المدارات","Show / hide orbits"), cosmosText("رحلات فضائية","Space journeys"), cosmosText("المفضلة","Favorites"), cosmosText("إضافات مجانية","Add-ons"), cosmosText("الإعدادات","Settings"), cosmosText("حول COSMOS","About COSMOS"), cosmosText("الموسوعة المصغرة","Mini encyclopedia"))
         MaterialAlertDialogBuilder(this)
             .setTitle(cosmosText("استكشف الكون","Explore the universe"))
             .setItems(titles) { _, index ->
@@ -2090,9 +2111,10 @@ class MainActivity : AppCompatActivity(),
                     }
                     8 -> showCosmosTours()
                     9 -> showCosmosBookmarks()
-                    10 -> showInstalledAddons()
+                    10 -> openAddonDownload()
                     11 -> showCosmosPreferences()
                     12 -> showCosmosAbout()
+                    13 -> showCosmosEncyclopedia()
                     else -> showCosmosCategory(index-2)
                 }
             }
