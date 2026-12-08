@@ -60,6 +60,24 @@ jobs:
           wget "https://github.com/celestiamobile/apple-android-dependencies/releases/download/${DEPENDENCY_VERSION}/android-dependencies.tar.gz" -O /tmp/android-dependencies.tar.gz
           mkdir -p AndroidCelestia/dependencies
           tar -xzf /tmp/android-dependencies.tar.gz -C AndroidCelestia/dependencies
+      - name: Prepare optional offline astronomy image
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEST="AndroidCelestia/app/src/main/assets/cosmos"
+          mkdir -p "$DEST"
+          URL='https://assets.science.nasa.gov/dynamicimage/assets/science/missions/webb/outreach/migrated/2022/STScI-01GK2KMYS6HADS6ND8NRHG53RP.png?fit=clip&h=1198&w=1280'
+          if curl --fail --location --retry 2 --max-time 60 "$URL" -o "$RUNNER_TEMP/pillars.png"; then
+            if convert "$RUNNER_TEMP/pillars.png" -resize '1280x1280>' -strip -quality 85 "$DEST/pillars.jpg"; then
+              echo 'Pillars photograph included.'
+            else
+              rm -f "$DEST/pillars.jpg"
+              echo '::warning::Pillars image conversion unavailable; atlas still works.'
+            fi
+          else
+            echo '::warning::Pillars image unavailable; atlas still works.'
+          fi
+          printf '%s\n' 'Pillars of Creation, NIRCam + MIRI, 2022. NASA, ESA, CSA, STScI; image processing Joseph DePasquale, Alyssa Pagan, Anton Koekemoer.' 'https://science.nasa.gov/asset/webb/pillars-of-creation-nircam-and-miri-composite-image/' > "$DEST/credits.txt"
       - name: Build free standalone APK
         working-directory: AndroidCelestia
         run: |
@@ -76,11 +94,11 @@ jobs:
           ZIPALIGN="$(dirname "$APKSIGNER")/zipalign"
           keytool -genkeypair -keystore "$RUNNER_TEMP/cosmos-test.jks" -storepass android -keypass android -alias cosmos-test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=COSMOS Test Build"
           "$ZIPALIGN" -P 16 -f 4 "$APK" "$RUNNER_TEMP/cosmos-aligned.apk"
-          "$APKSIGNER" sign --ks "$RUNNER_TEMP/cosmos-test.jks" --ks-pass pass:android --key-pass pass:android --ks-key-alias cosmos-test --out "$RUNNER_TEMP/cosmos/COSMOS-v0.2-test.apk" "$RUNNER_TEMP/cosmos-aligned.apk"
-          "$APKSIGNER" verify --verbose "$RUNNER_TEMP/cosmos/COSMOS-v0.2-test.apk"
+          "$APKSIGNER" sign --ks "$RUNNER_TEMP/cosmos-test.jks" --ks-pass pass:android --key-pass pass:android --ks-key-alias cosmos-test --out "$RUNNER_TEMP/cosmos/COSMOS-v0.4-test.apk" "$RUNNER_TEMP/cosmos-aligned.apk"
+          "$APKSIGNER" verify --verbose "$RUNNER_TEMP/cosmos/COSMOS-v0.4-test.apk"
           python3 - <<'PY'
           import zipfile, os
-          p=os.path.join(os.environ['RUNNER_TEMP'],'cosmos','COSMOS-v0.2-test.apk')
+          p=os.path.join(os.environ['RUNNER_TEMP'],'cosmos','COSMOS-v0.4-test.apk')
           with zipfile.ZipFile(p) as z:
               abis={n.split('/')[1] for n in z.namelist() if n.startswith('lib/') and n.endswith('.so')}
               print('Native architectures:', sorted(abis))
@@ -90,10 +108,10 @@ jobs:
             printf '%s %s\n' "$r" "$(git -C "$r" rev-parse HEAD)"
           done > "$RUNNER_TEMP/cosmos/source-revisions.txt"
           cd "$RUNNER_TEMP/cosmos"
-          sha256sum COSMOS-v0.2-test.apk > SHA256SUMS.txt
+          sha256sum COSMOS-v0.4-test.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: COSMOS-v0.2-test
+          name: COSMOS-v0.4-test
           path: ${{ runner.temp }}/cosmos/
           if-no-files-found: error
           retention-days: 30
@@ -105,11 +123,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TAG="v0.2-test.${GITHUB_RUN_NUMBER}"
+          TAG="v0.4-test.${GITHUB_RUN_NUMBER}"
           NOTES="$RUNNER_TEMP/cosmos-release-notes.txt"
-          printf 'COSMOS v0.2 test build. Experimental signature: uninstall earlier test builds if Android reports a signature conflict.\n\nSource revisions:\n' > "$NOTES"
+          printf 'COSMOS v0.4 test build. Experimental signature: uninstall earlier test builds if Android reports a signature conflict.\n\nSource revisions:\n' > "$NOTES"
           cat "$RUNNER_TEMP/cosmos/source-revisions.txt" >> "$NOTES"
           printf '\nUpstream native dependencies and corresponding source: https://github.com/celestiamobile/apple-android-dependencies/tree/%s\n' "$DEPENDENCY_VERSION" >> "$NOTES"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --target "$GITHUB_SHA" --title "COSMOS v0.2 Test ${GITHUB_RUN_NUMBER}" --prerelease --notes-file "$NOTES" "$RUNNER_TEMP/cosmos/"*
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "COSMOS v0.4 Test ${GITHUB_RUN_NUMBER}" --prerelease --notes-file "$NOTES" "$RUNNER_TEMP/cosmos/"*
           fi
