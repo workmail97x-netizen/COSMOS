@@ -57,6 +57,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -117,7 +118,7 @@ fun SearchScreen(prepareForInput: suspend () -> Boolean, linkClicked: (String) -
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var initialFocusPending by rememberSaveable { mutableStateOf(true) }
+    var initialFocusPending by rememberSaveable { mutableStateOf(false) }
     var inputFocusGeneration by remember { mutableIntStateOf(0) }
 
     suspend fun prepareSearchInput(): Boolean {
@@ -167,7 +168,7 @@ fun SearchScreen(prepareForInput: suspend () -> Boolean, linkClicked: (String) -
                 emptyList()
             } else {
                 withContext(viewModel.executor.asCoroutineDispatcher()) {
-                    viewModel.appCore.simulation.completionForText(query, 100)
+                    viewModel.appCore.simulation.completionForText(query, 50)
                 }
             }
             isSearching = false
@@ -245,8 +246,8 @@ fun SearchScreen(prepareForInput: suspend () -> Boolean, linkClicked: (String) -
                 ),
                 windowInsets = searchWindowInsets,
                 contentPadding = PaddingValues(
-                    horizontal = dimensionResource(R.dimen.search_bar_padding_horizontal),
-                    vertical = dimensionResource(R.dimen.search_bar_padding_vertical)
+                    horizontal = 12.dp,
+                    vertical = 4.dp
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
