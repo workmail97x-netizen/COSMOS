@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -90,7 +92,6 @@ fun SheetLayout(
 
         val expandedOffsetPx = fullHeightPx - sheetHeightPx
         val partialOffsetPx = fullHeightPx * 0.5f
-        val quarterOffsetPx = fullHeightPx * 0.75f
 
         val state = remember {
             AnchoredDraggableState(initialValue = if (visible) SheetDetent.Expanded else SheetDetent.Hidden)
@@ -101,7 +102,6 @@ fun SheetLayout(
                 state.updateAnchors(
                     newAnchors = DraggableAnchors {
                         SheetDetent.Hidden at fullHeightPx
-                        SheetDetent.QuarterExpanded at quarterOffsetPx
                         SheetDetent.PartiallyExpanded at partialOffsetPx
                         SheetDetent.Expanded at expandedOffsetPx
                     },
@@ -126,9 +126,6 @@ fun SheetLayout(
                 }
         }
 
-        val nestedScrollConnection = remember(state) {
-            SheetNestedScrollConnection(state)
-        }
 
         val sheetOffset by remember {
             derivedStateOf { state.offset }
@@ -176,7 +173,7 @@ fun SheetLayout(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(32.dp)
+                            .height(44.dp)
                             .drawBehind { drawRect(headerState.color) }
                             .anchoredDraggable(state, Orientation.Vertical),
                         contentAlignment = Alignment.Center
@@ -190,8 +187,9 @@ fun SheetLayout(
                                     RoundedCornerShape(2.dp)
                                 )
                         )
+                        TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterEnd)) { Text("×") }
                     }
-                    Box(modifier = Modifier.weight(1f).nestedScroll(nestedScrollConnection)) {
+                    Box(modifier = Modifier.weight(1f)) {
                         CompositionLocalProvider(LocalSheetHeaderState provides headerState) {
                             content {
                                 // Keep expansion alive if the requesting screen leaves.
@@ -255,7 +253,7 @@ private class SheetNestedScrollConnection(
 
 const val SHEET_MAX_FULL_WIDTH_DP = 600
 
-private const val SHEET_MAX_HEIGHT_RATIO = 0.9f
+private const val SHEET_MAX_HEIGHT_RATIO = 0.72f
 private const val SHEET_LANDSCAPE_PADDING_DP = 16
 private const val SHEET_WIDE_THRESHOLD_DP = 1024
 private const val SHEET_WIDE_WIDTH_DP = 393
