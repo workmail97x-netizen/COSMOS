@@ -40,6 +40,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 
 class CelestiaInteraction(context: Context, private val appCore: AppCore, private val renderer: Renderer, private val executor: Executor, interactionMode: InteractionMode, appSettings: PreferenceManager, private val rendererSettings: RendererSettings, private val canAcceptKeyEvents: () -> Boolean, private val showMenu: () -> Unit): View.OnTouchListener, View.OnKeyListener, View.OnGenericMotionListener, ScaleGestureDetector.OnScaleGestureListener, GestureDetector.OnGestureListener, View.OnHoverListener {
@@ -117,7 +118,7 @@ class CelestiaInteraction(context: Context, private val appCore: AppCore, privat
     private var isTransforming = false
     private var canScaleTransform = false
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    private val rotationSlop = Math.toRadians(3.0).toFloat()
+    private val rotationSlop = Math.toRadians(5.0).toFloat()
     private var transformPointers: TransformPointers? = null
     private var pendingRotation = 0f
     private var pendingPan = PointF()
@@ -610,7 +611,7 @@ class CelestiaInteraction(context: Context, private val appCore: AppCore, privat
         val wasTransforming = isTransforming || isScaling
         if (wasTransforming && event.actionMasked == MotionEvent.ACTION_POINTER_UP && event.pointerCount == 2) {
             val releaseTime = event.eventTime
-            executor.execute { endInteraction(releaseTime) }
+            executor.execute { appCore.interactionUpdate(AppCore.INTERACTION_CANCEL, releaseTime / 1000.0) }
         }
         handleTransformPointerChange(event)
         canScaleTransform = event.pointerCount == 2 && event.actionMasked != MotionEvent.ACTION_POINTER_UP
@@ -761,14 +762,14 @@ class CelestiaInteraction(context: Context, private val appCore: AppCore, privat
         if (rotation != 0f || pan) {
             val rotationFocus = previous.focus.scaleByRatio(scaleX, scaleY)
             val panFocus = current.focus.scaleByRatio(scaleX, scaleY)
-            val offset = if (beginPan) PointF() else PointF(dx, dy).scaleByRatio(scaleX, scaleY)
+            val offset = if (beginPan) PointF() else PointF(dx, dy).scaleByRatio(scaleX, scaleY).scaleBy(TOUCH_PAN_GAIN)
             val orbit = internalInteractionMode == InteractionMode.Object
             val timestamp = event.eventTime / 1000.0
-            val beginPhase = if (!isScaling && !isRotating) inertiaBeginPhase() else AppCore.INTERACTION_CANCEL
+            val beginPhase = AppCore.INTERACTION_CANCEL
             executor.execute {
                 appCore.interactionUpdate(AppCore.INTERACTION_UPDATE, timestamp)
                 if (rotation != 0f)
-                    appCore.rotateUpdate(rotationFocus, rotation, orbit)
+                    appCore.rotateUpdate(rotationFocus, rotation * TOUCH_ROTATION_GAIN, orbit)
                 if (pan)
                     appCore.panUpdate(panFocus, offset, orbit, beginPan)
                 if (beginPan)
@@ -796,7 +797,9 @@ class CelestiaInteraction(context: Context, private val appCore: AppCore, privat
 
         val isCameraMode = internalInteractionMode == InteractionMode.Camera
         val focus = (transformPointers?.focus ?: PointF(detector.focusX, detector.focusY)).scaleByRatio(scaleX, scaleY)
-        val scale = detector.scaleFactor
+        val rawScale = detector.scaleFactor
+        if (!rawScale.isFinite() || rawScale <= 0f) return true
+        val scale = rawScale.coerceIn(0.7f, 1.4f).pow(TOUCH_ZOOM_GAIN)
         executor.execute {
             appCore.pinchUpdate(focus, scale, isCameraMode)
         }
@@ -836,12 +839,12 @@ class CelestiaInteraction(context: Context, private val appCore: AppCore, privat
         }
 
         val button = internalInteractionMode.button
-        val offset = PointF(-distanceX, -distanceY).scaleByRatio(scaleX, scaleY)
+        val offset = PointF(-distanceX, -distanceY).scaleByRatio(scaleX, scaleY).scaleBy(TOUCH_PAN_GAIN)
         val originalPoint = PointF(event1.x, event1.y).scaleByRatio(scaleX, scaleY)
         val newPoint = PointF(event2.x, event2.y).scaleByRatio(scaleX, scaleY)
         val beginTimestamp = event1.eventTime / 1000.0
         val timestamp = event2.eventTime / 1000.0
-        val beginPhase = inertiaBeginPhase()
+        val beginPhase = AppCore.INTERACTION_CANCEL
 
         if (!isScrolling) {
             scrollingMouseButton = button
@@ -965,12 +968,16 @@ class CelestiaInteraction(context: Context, private val appCore: AppCore, privat
                 appCore.mouseButtonCancel(button, lp, 0)
             } else {
                 appCore.mouseButtonUp(button, lp, 0)
-                endInteraction(releaseTime)
+                appCore.interactionUpdate(AppCore.INTERACTION_CANCEL, releaseTime / 1000.0)
             }
         }
     }
 
     companion object {
+        // COSMOS: precision touch defaults; absolute pick coordinates stay unchanged.
+        private const val TOUCH_PAN_GAIN = 0.25f
+        private const val TOUCH_ROTATION_GAIN = 0.4f
+        private const val TOUCH_ZOOM_GAIN = 0.45f
         private const val TAG = "Interaction"
     }
 }
