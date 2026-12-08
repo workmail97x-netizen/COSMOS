@@ -11,7 +11,7 @@ on:
       - 'gradle/**'
       - '*.gradle.kts'
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: cosmos-apk-${{ github.ref }}
   cancel-in-progress: true
@@ -76,11 +76,11 @@ jobs:
           ZIPALIGN="$(dirname "$APKSIGNER")/zipalign"
           keytool -genkeypair -keystore "$RUNNER_TEMP/cosmos-test.jks" -storepass android -keypass android -alias cosmos-test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=COSMOS Test Build"
           "$ZIPALIGN" -P 16 -f 4 "$APK" "$RUNNER_TEMP/cosmos-aligned.apk"
-          "$APKSIGNER" sign --ks "$RUNNER_TEMP/cosmos-test.jks" --ks-pass pass:android --key-pass pass:android --ks-key-alias cosmos-test --out "$RUNNER_TEMP/cosmos/COSMOS-v0.1-test.apk" "$RUNNER_TEMP/cosmos-aligned.apk"
-          "$APKSIGNER" verify --verbose "$RUNNER_TEMP/cosmos/COSMOS-v0.1-test.apk"
+          "$APKSIGNER" sign --ks "$RUNNER_TEMP/cosmos-test.jks" --ks-pass pass:android --key-pass pass:android --ks-key-alias cosmos-test --out "$RUNNER_TEMP/cosmos/COSMOS-v0.2-test.apk" "$RUNNER_TEMP/cosmos-aligned.apk"
+          "$APKSIGNER" verify --verbose "$RUNNER_TEMP/cosmos/COSMOS-v0.2-test.apk"
           python3 - <<'PY'
           import zipfile, os
-          p=os.path.join(os.environ['RUNNER_TEMP'],'cosmos','COSMOS-v0.1-test.apk')
+          p=os.path.join(os.environ['RUNNER_TEMP'],'cosmos','COSMOS-v0.2-test.apk')
           with zipfile.ZipFile(p) as z:
               abis={n.split('/')[1] for n in z.namelist() if n.startswith('lib/') and n.endswith('.so')}
               print('Native architectures:', sorted(abis))
@@ -90,10 +90,26 @@ jobs:
             printf '%s %s\n' "$r" "$(git -C "$r" rev-parse HEAD)"
           done > "$RUNNER_TEMP/cosmos/source-revisions.txt"
           cd "$RUNNER_TEMP/cosmos"
-          sha256sum COSMOS-v0.1-test.apk > SHA256SUMS.txt
+          sha256sum COSMOS-v0.2-test.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: COSMOS-v0.1-test
+          name: COSMOS-v0.2-test
           path: ${{ runner.temp }}/cosmos/
           if-no-files-found: error
           retention-days: 30
+      - name: Publish test prerelease
+        if: github.ref == 'refs/heads/develop'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="v0.2-test.${GITHUB_RUN_NUMBER}"
+          NOTES="$RUNNER_TEMP/cosmos-release-notes.txt"
+          printf 'COSMOS v0.2 test build. Experimental signature: uninstall earlier test builds if Android reports a signature conflict.\n\nSource revisions:\n' > "$NOTES"
+          cat "$RUNNER_TEMP/cosmos/source-revisions.txt" >> "$NOTES"
+          printf '\nUpstream native dependencies and corresponding source: https://github.com/celestiamobile/apple-android-dependencies/tree/%s\n' "$DEPENDENCY_VERSION" >> "$NOTES"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "COSMOS v0.2 Test ${GITHUB_RUN_NUMBER}" --prerelease --notes-file "$NOTES" "$RUNNER_TEMP/cosmos/"*
+          fi
