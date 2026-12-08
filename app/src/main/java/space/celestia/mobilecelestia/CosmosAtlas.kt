@@ -43,8 +43,8 @@ class CosmosSolarMapView(
         points.add(Triple(cx,cy,"Sol"))
         names.forEachIndexed { i, name ->
             val r = (28f+i*18f)*unit
-            paint.color = 0xff344258.toInt()
-            paint.strokeWidth = unit
+            paint.color = 0x804a6078.toInt()
+            paint.strokeWidth = (0.75f*unit).coerceAtLeast(0.65f)
             paint.style = Paint.Style.STROKE
             canvas.drawCircle(cx,cy,r,paint)
             paint.style = Paint.Style.FILL
@@ -52,7 +52,10 @@ class CosmosSolarMapView(
             val x = cx+r*cos(angle).toFloat()
             val y = cy+r*sin(angle).toFloat()
             paint.color = colors[i]
-            canvas.drawCircle(x,y,radii[i]*unit,paint)
+            val pr = radii[i]*unit
+            paint.shader = android.graphics.RadialGradient(x-pr*0.28f, y-pr*0.32f, pr*1.5f, intArrayOf(colors[i], Color.rgb(22,28,43)), floatArrayOf(0.2f,1f), android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawCircle(x,y,pr,paint)
+            paint.shader = null
             if (name == "Saturn") {
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 1.8f*unit
