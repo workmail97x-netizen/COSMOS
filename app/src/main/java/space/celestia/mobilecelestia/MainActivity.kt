@@ -1738,7 +1738,12 @@ class MainActivity : AppCompatActivity(),
         showBottomSheetTool(ToolPage.Browser)
     }
 
-    private fun showSolarSystemOverview() = lifecycleScope.launch {
+    private val cosmosArabic: Boolean
+        get() = resources.configuration.locales[0].language == "ar"
+
+    private fun cosmosText(ar: String, en: String) = if (cosmosArabic) ar else en
+
+    private fun showSolarSystemOverview(distanceAU: Double = 180.0) = lifecycleScope.launch {
         hideOverlay(true)
         val found = withContext(executor.asCoroutineDispatcher()) {
             val sun = appCore.simulation.findObject("Sol").let {
@@ -1752,51 +1757,156 @@ class MainActivity : AppCompatActivity(),
                 appCore.showOrbits = true
                 appCore.showPlanetOrbits = true
                 appCore.simulation.selection = sun
-                // Real astronomical scale, viewed above the planetary plane.
-                appCore.simulation.goToLocation(GoToLocation(sun, 0f, 80f, 180.0, GoToLocation.DistanceUnit.au))
+                appCore.simulation.goToLocation(GoToLocation(sun, 0f, 80f, distanceAU, GoToLocation.DistanceUnit.au))
                 true
             }
         }
         if (!found) showToast(CelestiaString("Object not found", ""), Toast.LENGTH_SHORT)
     }
 
-    private fun showCosmosExplore() {
-        val arabic = resources.configuration.locales[0].language == "ar"
-        val titles = if (arabic) arrayOf("نظرة شاملة للمجموعة الشمسية", "الشمس", "عطارد", "الزهرة", "الأرض", "القمر", "المريخ", "المشتري", "زحل", "أورانوس", "نبتون", "بلوتو", "الشعرى اليمانية", "منكب الجوزاء", "مجرة أندروميدا", "سديم الجبار", "سديم النسر (M16)", "استعراض الفهرس الكامل")
-        else arrayOf("Solar system overview", "Sun", "Mercury", "Venus", "Earth", "Moon", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune", "Pluto", "Sirius", "Betelgeuse", "Andromeda Galaxy", "Orion Nebula", "Eagle Nebula (M16)", "Browse full catalog")
-        val targets = arrayOf("", "Sol", "Sol/Mercury", "Sol/Venus", "Sol/Earth", "Sol/Earth/Moon", "Sol/Mars", "Sol/Jupiter", "Sol/Saturn", "Sol/Uranus", "Sol/Neptune", "Sol/Pluto", "Sirius", "Betelgeuse", "M31", "M42", "M16", "")
-        MaterialAlertDialogBuilder(this)
-            .setTitle(if (arabic) "استكشف الكون" else "Explore the universe")
-            .setItems(titles) { _, index ->
-                when (index) {
-                    0 -> showSolarSystemOverview()
-                    titles.lastIndex -> showBrowser()
-                    else -> lifecycleScope.launch {
-                        hideOverlay(true)
-                        val found = withContext(executor.asCoroutineDispatcher()) {
-                            val target = targets[index]
-                            val result = appCore.simulation.findObject(target).let {
-                                if (it.isEmpty) appCore.simulation.findObject(target.substringAfterLast('/')) else it
-                            }
-                            if (result.isEmpty) false else {
-                                appCore.simulation.selection = result
-                                appCore.perform(CelestiaAction.GoTo)
-                                true
-                            }
-                        }
-                        if (!found) showToast(
-                            if (index == 16 || index == 15) {
-                                if (arabic) "قد تحتاج إلى تثبيت إضافة السديم من قائمة الإضافات" else "This nebula may require an add-on from the add-ons menu"
-                            } else CelestiaString("Object not found", ""),
-                            Toast.LENGTH_LONG
-                        )
-                    }
+    private fun cosmosTravel(vararg targets: String, distanceAU: Double? = null) = lifecycleScope.launch {
+        hideOverlay(true)
+        val found = withContext(executor.asCoroutineDispatcher()) {
+            val simulation = appCore.simulation
+            val selection = targets.asSequence().map { simulation.findObject(it) }.firstOrNull { !it.isEmpty }
+            if (selection == null) false else {
+                appCore.showStars = true
+                appCore.showPlanets = true
+                appCore.showMoons = true
+                appCore.showGalaxies = true
+                appCore.showNebulae = true
+                appCore.showOpenClusters = true
+                simulation.selection = selection
+                if (distanceAU != null) {
+                    simulation.goToLocation(GoToLocation(selection, distanceAU, GoToLocation.DistanceUnit.au))
+                } else {
+                    appCore.perform(CelestiaAction.GoTo)
                 }
+                true
             }
+        }
+        if (!found) showToast(cosmosText("الجرم غير موجود بالفهرس المحلي، قد يحتاج إضافة", "Object not in the local catalog; an add-on may be required"), Toast.LENGTH_LONG)
+    }
+
+    private fun showCosmosSolarMap() {
+        val screen = resources.displayMetrics
+        val dp = screen.density
+        val side = minOf((screen.widthPixels * 0.82f).toInt(), (screen.heightPixels * 0.50f).toInt(), (560 * dp).toInt())
+        val panel = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+        }
+        val caption = android.widget.TextView(this).apply {
+            text = cosmosText("خريطة توضيحية: الأحجام والمسافات والمواقع ليست بالمقياس الحقيقي. اضغط على كوكب للسفر إليه.", "Illustrated map: sizes, distances and positions are not to scale. Tap a planet to visit.")
+            setPadding((16*dp).toInt(), (12*dp).toInt(), (16*dp).toInt(), (8*dp).toInt())
+        }
+        panel.addView(caption)
+        var dialog: androidx.appcompat.app.AlertDialog? = null
+        val interactive = CosmosSolarMapView(this, cosmosArabic) { target ->
+            dialog?.dismiss()
+            cosmosTravel(target, target.substringAfterLast('/'))
+        }
+        panel.addView(interactive, android.widget.LinearLayout.LayoutParams(side, side))
+        dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(cosmosText("المجموعة الشمسية", "Solar system"))
+            .setView(panel)
+            .setPositiveButton(cosmosText("عرض حقيقي 3D", "True-scale 3D")) { _, _ -> showSolarSystemOverview() }
+            .setNeutralButton(cosmosText("الكواكب", "Planets")) { _, _ -> showCosmosCategory(0) }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
+    private fun showCosmosScale() {
+        val titles = arrayOf(
+            cosmosText("الأرض والقمر", "Earth and Moon"),
+            cosmosText("الكواكب الداخلية", "Inner solar system"),
+            cosmosText("المجموعة الشمسية كاملة", "Full solar system"),
+            cosmosText("النجوم المجاورة — 20 سنة ضوئية", "Nearby stars — 20 light-years"),
+            cosmosText("درب التبانة (إذا توفر بالفهرس)", "Milky Way (if in catalog)"),
+            cosmosText("مجرة أندروميدا", "Andromeda Galaxy")
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(cosmosText("مستويات الاستكشاف", "Explore at different scales"))
+            .setItems(titles) { _, index ->
+                when (index) {
+                    0 -> cosmosTravel("Sol/Earth", "Earth", distanceAU = 0.012)
+                    1 -> showSolarSystemOverview(6.0)
+                    2 -> showSolarSystemOverview()
+                    3 -> cosmosTravel("Sol", "Sun", distanceAU = 1264821.54)
+                    4 -> cosmosTravel("Milky Way", "Milky Way Galaxy")
+                    5 -> cosmosTravel("M31", "Andromeda Galaxy", "NGC 224")
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun showCosmosPillars() {
+        val dp = resources.displayMetrics.density
+        val panel = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((16*dp).toInt(),(8*dp).toInt(),(16*dp).toInt(),(8*dp).toInt())
+        }
+        val bitmap = runCatching { assets.open("cosmos/pillars.jpg").use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull()
+        if (bitmap != null) {
+            panel.addView(android.widget.ImageView(this).apply {
+                setImageBitmap(bitmap)
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                contentDescription = cosmosText("صورة أعمدة الخلق من تلسكوب ويب", "Webb telescope image of the Pillars of Creation")
+            }, android.widget.LinearLayout.LayoutParams(-1, minOf((300*dp).toInt(), (resources.displayMetrics.heightPixels*0.38f).toInt())))
+        }
+        panel.addView(android.widget.TextView(this).apply {
+            text = cosmosText("منطقة ولادة نجوم داخل سديم النسر M16. الصورة الفلكية ثنائية الأبعاد وليست نموذجاً ثلاثي الأبعاد.\n", "A star-forming region in the Eagle Nebula M16. This astronomical image is 2D, not a 3D model.\n") +
+                "NASA, ESA, CSA, STScI; J. DePasquale, A. Pagan, A. Koekemoer."
+        })
+        MaterialAlertDialogBuilder(this)
+            .setTitle(cosmosText("أعمدة الخلق", "Pillars of Creation"))
+            .setView(panel)
+            .setPositiveButton(cosmosText("السفر إلى M16", "Visit M16")) { _, _ -> cosmosTravel("M16", "NGC 6611", "Eagle Nebula") }
+            .setNeutralButton(cosmosText("إضافة 3D", "3D add-on")) { _, _ ->
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://celestia.mobi/resources/item/539A1124-9FCD-4850-B9C6-9865B4D8B99D"))) }
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun showCosmosCategory(category: Int) {
+        val entries = when (category) {
+            0 -> listOf(
+                Triple("الشمس","Sun","Sol"), Triple("عطارد","Mercury","Sol/Mercury"),
+                Triple("الزهرة","Venus","Sol/Venus"), Triple("الأرض","Earth","Sol/Earth"),
+                Triple("القمر","Moon","Sol/Earth/Moon"), Triple("المريخ","Mars","Sol/Mars"),
+                Triple("المشتري","Jupiter","Sol/Jupiter"), Triple("زحل","Saturn","Sol/Saturn"),
+                Triple("أورانوس","Uranus","Sol/Uranus"), Triple("نبتون","Neptune","Sol/Neptune"),
+                Triple("بلوتو","Pluto","Sol/Pluto"), Triple("آيو","Io","Sol/Jupiter/Io"),
+                Triple("أوروبا","Europa","Sol/Jupiter/Europa"), Triple("غانيميد","Ganymede","Sol/Jupiter/Ganymede"),
+                Triple("كاليستو","Callisto","Sol/Jupiter/Callisto"), Triple("تيتان","Titan","Sol/Saturn/Titan"))
+            1 -> listOf(Triple("الشعرى اليمانية","Sirius","Sirius"), Triple("بروكسيما سنتوري","Proxima Centauri","Proxima Centauri"), Triple("ألفا سنتوري","Alpha Centauri","Alpha Centauri"), Triple("منكب الجوزاء","Betelgeuse","Betelgeuse"), Triple("رجل الجبار","Rigel","Rigel"), Triple("النسر الواقع","Vega","Vega"), Triple("النجم القطبي","Polaris","Polaris"), Triple("قلب العقرب","Antares","Antares"))
+            2 -> listOf(Triple("أندروميدا","Andromeda (M31)","M31"), Triple("المثلث","Triangulum (M33)","M33"), Triple("الدوامة","Whirlpool (M51)","M51"), Triple("القبعة","Sombrero (M104)","M104"), Triple("M87","M87","M87"))
+            else -> listOf(Triple("أعمدة الخلق","Pillars of Creation","PILLARS"), Triple("سديم النسر","Eagle Nebula (M16)","M16"), Triple("سديم الجبار","Orion Nebula (M42)","M42"), Triple("سديم الحلقة","Ring Nebula (M57)","M57"), Triple("سديم السرطان","Crab Nebula (M1)","M1"), Triple("سديم عين القط","Cat's Eye Nebula","NGC 6543"), Triple("سديم البحيرة","Lagoon Nebula (M8)","M8"), Triple("الثريا","Pleiades (M45)","M45"))
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(cosmosText("اختر وجهتك", "Choose destination"))
+            .setItems(entries.map { if (cosmosArabic) it.first else it.second }.toTypedArray()) { _, index ->
+                val item = entries[index]
+                if (item.third == "PILLARS") showCosmosPillars()
+                else cosmosTravel(item.third, item.third.substringAfterLast('/'), item.second)
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun showCosmosExplore() {
+        val titles = arrayOf(cosmosText("خريطة المجموعة الشمسية","Solar system map"), cosmosText("مستويات الزوم الكوني","Cosmic scale"), cosmosText("الكواكب والأقمار","Planets and moons"), cosmosText("النجوم","Stars"), cosmosText("المجرات","Galaxies"), cosmosText("السدم وعجائب الكون","Nebulae and wonders"), cosmosText("الفهرس الكامل","Full catalog"))
+        MaterialAlertDialogBuilder(this)
+            .setTitle(cosmosText("استكشف الكون","Explore the universe"))
+            .setItems(titles) { _, index ->
+                when (index) {
+                    0 -> showCosmosSolarMap()
+                    1 -> showCosmosScale()
+                    6 -> showBrowser()
+                    else -> showCosmosCategory(index-2)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
 
     private fun showTimeControl() = lifecycleScope.launch {
         val timeSettingItem = CustomAction(type = CustomActionType.ShowTimeSettings, imageID = null, contentDescription = CelestiaString("Settings", ""))
