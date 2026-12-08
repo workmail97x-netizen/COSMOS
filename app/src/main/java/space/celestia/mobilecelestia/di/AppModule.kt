@@ -17,6 +17,7 @@ import space.celestia.celestiafoundation.utils.FilePaths
 import space.celestia.celestiafoundation.utils.versionName
 import space.celestia.celestiaui.di.ApplicationId
 import space.celestia.mobilecelestia.celestia.viewmodel.RendererSettings
+import space.celestia.mobilecelestia.CosmosPreferences
 import space.celestia.celestiaui.control.viewmodel.SessionSettings
 import space.celestia.celestiaui.di.AppSettings
 import space.celestia.celestiaui.di.AppSettingsNoBackup
@@ -105,7 +106,7 @@ object AppModule {
 
     @Singleton
     @Provides
-    fun provideRendererSettings(@AppSettings appSettings: PreferenceManager, @CoreSettings coreSettings: PreferenceManager): RendererSettings {
+    fun provideRendererSettings(@ApplicationContext context: Context, @AppSettings appSettings: PreferenceManager, @CoreSettings coreSettings: PreferenceManager): RendererSettings {
         val sceneMSAAKey = PreferenceManager.CustomKey(SettingsKey.SceneMSAA.valueString)
         if (coreSettings[sceneMSAAKey] == null) {
             coreSettings[sceneMSAAKey] = if (appSettings[PreferenceManager.PredefinedKey.MSAA] == "true") "1" else "0"
@@ -114,8 +115,8 @@ object AppModule {
             density = 0.0f,
             fontScale = 0.0f,
             safeAreaInsets = EdgeInsets(),
-            frameRateOption = appSettings[PreferenceManager.PredefinedKey.FrameRateOption]?.toIntOrNull() ?: Renderer.FRAME_60FPS,
-            enableFullResolution = appSettings[PreferenceManager.PredefinedKey.FullDPI] != "false", // default on
+            frameRateOption = appSettings[PreferenceManager.PredefinedKey.FrameRateOption]?.toIntOrNull() ?: CosmosPreferences.frameRate(CosmosPreferences.quality(context)),
+            enableFullResolution = appSettings[PreferenceManager.PredefinedKey.FullDPI]?.let { it != "false" } ?: (CosmosPreferences.quality(context) > 0),
             enableMultisample = coreSettings[sceneMSAAKey] == "1",
             enablePresentationMultisample = appSettings[PreferenceManager.PredefinedKey.PresentationMSAA] == "true",
             enableSRGBRendering = appSettings[PreferenceManager.PredefinedKey.SRGBRendering] == "true",
