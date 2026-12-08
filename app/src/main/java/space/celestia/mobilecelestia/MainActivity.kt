@@ -43,9 +43,19 @@ import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.rememberDrawerState
@@ -64,6 +74,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.unit.dp
 import androidx.core.app.ShareCompat
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
@@ -981,6 +992,12 @@ class MainActivity : AppCompatActivity(),
         for ((key, value) in doubles) {
             appCore.setDoubleValueForField(key, value)
         }
+        // Clean exploration view: detailed data remains available in Info.
+        appCore.hudDetail = 0
+        appCore.showStarLabels = false
+        appCore.showConstellationLabels = false
+        appCore.showGalaxyLabels = false
+        appCore.enableInteractionInertia = false
     }
 
     private fun readDefaultSetting(): Map<String, Any> {
@@ -1920,6 +1937,8 @@ class MainActivity : AppCompatActivity(),
         val bottomControlMarginPx = with(density) { bottomControlMargin.roundToPx() }
         var bottomControlHeight by remember { mutableIntStateOf(0) }
         val isBottomControlVisible = viewModel.toolbarVisible.value
+        val showCosmosNav = !viewModel.loadingVisible.value && !viewModel.bottomSheetVisible.value && !isBottomControlVisible && viewModel.controlViewVisible.value
+        val cosmosNavHeight = with(density) { 64.dp.roundToPx() }
         val bottomControlTransition = updateTransition(
             targetState = isBottomControlVisible,
             label = "BottomControlVisibility"
@@ -1935,14 +1954,17 @@ class MainActivity : AppCompatActivity(),
             safeAreaInsets.bottom,
             isBottomControlShowing,
             bottomControlHeight,
-            bottomControlMarginPx
+            bottomControlMarginPx,
+            showCosmosNav,
+            cosmosNavHeight
         ) {
             EdgeInsets(
                 left = safeAreaInsets.left,
                 top = safeAreaInsets.top,
                 right = safeAreaInsets.right,
                 bottom = safeAreaInsets.bottom +
-                    if (isBottomControlShowing) bottomControlHeight + bottomControlMarginPx else 0
+                    (if (isBottomControlShowing) bottomControlHeight + bottomControlMarginPx else 0) +
+                    (if (showCosmosNav) cosmosNavHeight else 0)
             )
         }
         Box(modifier = Modifier.fillMaxSize()) {
@@ -1955,6 +1977,23 @@ class MainActivity : AppCompatActivity(),
                 visibilityTransition = bottomControlTransition,
                 onHeightChanged = { bottomControlHeight = it }
             )
+            if (showCosmosNav) {
+                Surface(
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = with(density) { safeAreaInsets.bottom.toDp() } + 6.dp, start = 8.dp, end = 8.dp)
+                        .widthIn(max = 560.dp).fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    shape = RoundedCornerShape(24.dp),
+                    tonalElevation = 3.dp
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { executeToolbarAction(ToolbarAction.Home) }) { Text(CelestiaString("Home", ""), maxLines = 1) }
+                        TextButton(onClick = { showBrowser() }) { Text(CelestiaString("Browse", ""), maxLines = 1) }
+                        TextButton(onClick = { showSearch() }) { Text(CelestiaString("Search", ""), maxLines = 1) }
+                        TextButton(onClick = { showTimeControl() }) { Text(CelestiaString("Time", ""), maxLines = 1) }
+                    }
+                }
+            }
             SheetLayout(
                 safeAreaInsets = safeAreaInsets,
                 visible = viewModel.bottomSheetVisible.value,
