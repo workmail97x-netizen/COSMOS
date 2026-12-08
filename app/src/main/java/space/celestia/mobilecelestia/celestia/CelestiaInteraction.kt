@@ -249,13 +249,9 @@ class CelestiaInteraction(context: Context, private val appCore: AppCore, privat
     }
 
     private fun callZoom(deltaY: Float) {
-        val isCameraMode = internalInteractionMode == InteractionMode.Camera
         executor.execute {
-            if (isCameraMode) {
-                appCore.mouseMove(AppCore.MOUSE_BUTTON_LEFT, PointF(0.0F, deltaY), AppCore.SHIFT_KEY)
-            } else {
-                appCore.mouseWheel(if (appCore.enableReverseWheel) -deltaY else deltaY, 0)
-            }
+            // +/- always travels through space rather than changing camera FOV.
+            appCore.mouseWheel(if (appCore.enableReverseWheel) -deltaY else deltaY, 0)
         }
     }
 
@@ -795,13 +791,13 @@ class CelestiaInteraction(context: Context, private val appCore: AppCore, privat
         if (isTransforming && !canScaleTransform)
             return true
 
-        val isCameraMode = internalInteractionMode == InteractionMode.Camera
         val focus = (transformPointers?.focus ?: PointF(detector.focusX, detector.focusY)).scaleByRatio(scaleX, scaleY)
         val rawScale = detector.scaleFactor
         if (!rawScale.isFinite() || rawScale <= 0f) return true
-        val scale = rawScale.coerceIn(0.7f, 1.4f).pow(TOUCH_ZOOM_GAIN)
+        val gain = if (rawScale < 1f) 0.8f else TOUCH_ZOOM_GAIN
+        val scale = rawScale.coerceIn(0.7f, 1.4f).pow(gain)
         executor.execute {
-            appCore.pinchUpdate(focus, scale, isCameraMode)
+            appCore.pinchUpdate(focus, scale, false)
         }
 
         return true
